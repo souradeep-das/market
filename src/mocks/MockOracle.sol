@@ -3,13 +3,14 @@ pragma solidity 0.8.24;
 
 /// @notice Chainlink-style aggregator whose answer and freshness can be driven from tests.
 contract MockOracle {
-    uint8 public constant decimals = 18;
+    uint8 public immutable decimals;
 
     int256 private _answer;
     uint256 private _updatedAt;
     uint80 private _roundId;
 
-    constructor(int256 initialAnswer) {
+    constructor(int256 initialAnswer, uint8 decimals_) {
+        decimals = decimals_;
         _answer = initialAnswer;
         _updatedAt = block.timestamp;
         _roundId = 1;
