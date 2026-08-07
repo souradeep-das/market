@@ -22,6 +22,8 @@ contract LendingMarket {
     // -------------------------------------------------------------------------------------------
 
     uint256 internal constant FACTOR = 1e18;
+    uint256 public constant MAX_BORROW_RATE_PER_SECOND = uint256(1e18) / 365 days; // ~100% APR
+    uint256 public constant MAX_ORACLE_STALENESS = 1 days;
 
     // -------------------------------------------------------------------------------------------
     // Storage
@@ -108,6 +110,17 @@ contract LendingMarket {
         uint256 borrowRatePerSecond_
     ) external {
         require(!_initialized, "already initialized");
+        require(admin_ != address(0), "zero admin");
+        require(pauseGuardian_ != address(0), "zero guardian");
+        require(oracle_ != address(0), "zero oracle");
+        require(baseToken_ != address(0), "zero base token");
+        require(collateralToken_ != address(0), "zero collateral token");
+        require(collateralFactor_ <= FACTOR, "cf too high");
+        require(liquidationIncentive_ >= FACTOR, "incentive below par");
+        require(borrowRatePerSecond_ <= MAX_BORROW_RATE_PER_SECOND, "borrow rate too high");
+        require(IERC20(baseToken_).decimals() == 18, "invalid base decimals");
+        require(IERC20(collateralToken_).decimals() == 18, "invalid collateral decimals");
+        require(IPriceOracle(oracle_).decimals() == 18, "invalid oracle decimals");
         _initialized = true;
 
         admin = admin_;
@@ -157,13 +170,16 @@ contract LendingMarket {
         require(amount > 0, "zero amount");
         accrueInterest();
 
-        baseToken.transferFrom(msg.sender, address(this), amount);
+        uint256 balanceBefore = baseToken.balanceOf(address(this));
+        _safeTransferFrom(baseToken, msg.sender, address(this), amount);
+        uint256 received = baseToken.balanceOf(address(this)) - balanceBefore;
+        require(received > 0, "zero received");
 
-        uint256 principal = _principalForSupply(amount);
+        uint256 principal = _principalForSupply(received);
         supplyPrincipal[msg.sender] += principal;
         totalSupplyPrincipal += principal;
 
-        emit Supply(msg.sender, amount);
+        emit Supply(msg.sender, received);
     }
 
     function withdraw(uint256 amount) external whenNotPaused {
@@ -176,7 +192,7 @@ contract LendingMarket {
         supplyPrincipal[msg.sender] -= principal;
         totalSupplyPrincipal -= principal;
 
-        baseToken.transfer(msg.sender, amount);
+        _safeTransfer(baseToken, msg.sender, amount);
 
         emit Withdraw(msg.sender, amount);
     }
@@ -188,12 +204,15 @@ contract LendingMarket {
     function supplyCollateral(uint256 amount) external whenNotPaused {
         require(amount > 0, "zero amount");
 
-        collateralToken.transferFrom(msg.sender, address(this), amount);
+        uint256 balanceBefore = collateralToken.balanceOf(address(this));
+        _safeTransferFrom(collateralToken, msg.sender, address(this), amount);
+        uint256 received = collateralToken.balanceOf(address(this)) - balanceBefore;
+        require(received > 0, "zero received");
 
-        collateralBalance[msg.sender] += amount;
-        totalCollateral += amount;
+        collateralBalance[msg.sender] += received;
+        totalCollateral += received;
 
-        emit SupplyCollateral(msg.sender, amount);
+        emit SupplyCollateral(msg.sender, received);
     }
 
     function withdrawCollateral(uint256 amount) external whenNotPaused {
@@ -205,7 +224,7 @@ contract LendingMarket {
 
         require(isHealthy(msg.sender), "would be undercollateralized");
 
-        collateralToken.transfer(msg.sender, amount);
+        _safeTransfer(collateralToken, msg.sender, amount);
 
         emit WithdrawCollateral(msg.sender, amount);
     }
@@ -220,7 +239,7 @@ contract LendingMarket {
 
         require(isHealthy(msg.sender), "would be undercollateralized");
 
-        baseToken.transfer(msg.sender, amount);
+        _safeTransfer(baseToken, msg.sender, amount);
 
         emit Borrow(msg.sender, amount);
     }
@@ -232,14 +251,18 @@ contract LendingMarket {
         uint256 owed = borrowBalanceOf(msg.sender);
         if (amount > owed) amount = owed;
 
-        uint256 principal = _principalForBorrow(amount);
+        uint256 balanceBefore = baseToken.balanceOf(address(this));
+        _safeTransferFrom(baseToken, msg.sender, address(this), amount);
+        uint256 received = baseToken.balanceOf(address(this)) - balanceBefore;
+        require(received > 0, "zero received");
+        if (received > owed) received = owed;
 
-        baseToken.transferFrom(msg.sender, address(this), amount);
+        uint256 principal = received >= owed ? borrowPrincipal[msg.sender] : _principalForBorrow(received);
 
         borrowPrincipal[msg.sender] -= principal;
         totalBorrowPrincipal -= principal;
 
-        emit Repay(msg.sender, amount);
+        emit Repay(msg.sender, received);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -261,22 +284,28 @@ contract LendingMarket {
         uint256 owed = borrowBalanceOf(borrower);
         if (repayAmount > owed) repayAmount = owed;
 
-        uint256 seizeAmount = (repayAmount * liquidationIncentive) / FACTOR;
+        uint256 balanceBefore = baseToken.balanceOf(address(this));
+        _safeTransferFrom(baseToken, msg.sender, address(this), repayAmount);
+        uint256 received = baseToken.balanceOf(address(this)) - balanceBefore;
+        require(received > 0, "zero received");
+        if (received > owed) received = owed;
+
+        uint256 seizeValue = (received * liquidationIncentive) / FACTOR;
+        uint256 seizeAmount = (seizeValue * FACTOR) / getPrice();
         if (seizeAmount > collateralBalance[borrower]) {
             seizeAmount = collateralBalance[borrower];
         }
 
-        uint256 principal = _principalForBorrow(repayAmount);
+        uint256 principal = received >= owed ? borrowPrincipal[borrower] : _principalForBorrow(received);
         borrowPrincipal[borrower] -= principal;
         totalBorrowPrincipal -= principal;
 
         collateralBalance[borrower] -= seizeAmount;
         totalCollateral -= seizeAmount;
 
-        baseToken.transferFrom(msg.sender, address(this), repayAmount);
-        collateralToken.transfer(msg.sender, seizeAmount);
+        _safeTransfer(collateralToken, msg.sender, seizeAmount);
 
-        emit Liquidate(msg.sender, borrower, repayAmount, seizeAmount);
+        emit Liquidate(msg.sender, borrower, received, seizeAmount);
     }
 
     // -------------------------------------------------------------------------------------------
@@ -321,7 +350,11 @@ contract LendingMarket {
 
     /// @notice Collateral price in base-asset terms, 1e18 scaled.
     function getPrice() public view returns (uint256) {
-        (, int256 answer,,,) = oracle.latestRoundData();
+        (uint80 roundId, int256 answer,, uint256 updatedAt, uint80 answeredInRound) = oracle.latestRoundData();
+        require(answer > 0, "invalid price");
+        require(updatedAt != 0, "incomplete oracle round");
+        require(answeredInRound >= roundId, "stale oracle round");
+        require(block.timestamp - updatedAt <= MAX_ORACLE_STALENESS, "stale oracle price");
         return uint256(answer);
     }
 
@@ -341,8 +374,9 @@ contract LendingMarket {
     // Administration
     // -------------------------------------------------------------------------------------------
 
-    function setOracle(address newOracle) external onlyGuardian {
+    function setOracle(address newOracle) external onlyAdmin {
         require(newOracle != address(0), "zero oracle");
+        require(IPriceOracle(newOracle).decimals() == 18, "invalid oracle decimals");
         oracle = IPriceOracle(newOracle);
         emit OracleUpdated(newOracle);
     }
@@ -353,6 +387,7 @@ contract LendingMarket {
     {
         require(collateralFactor_ <= FACTOR, "cf too high");
         require(liquidationIncentive_ >= FACTOR, "incentive below par");
+        require(borrowRatePerSecond_ <= MAX_BORROW_RATE_PER_SECOND, "borrow rate too high");
 
         accrueInterest();
 
@@ -371,5 +406,23 @@ contract LendingMarket {
     function setAdmin(address newAdmin) external onlyAdmin {
         require(newAdmin != address(0), "zero admin");
         admin = newAdmin;
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // ERC20 Safe transfer helpers (It is more optimal to use OpenZepp's SafeERC20 lib instead)
+    // -------------------------------------------------------------------------------------------
+
+    function _safeTransfer(IERC20 token, address to, uint256 amount) internal {
+        (bool ok, bytes memory data) = address(token).call(
+            abi.encodeCall(IERC20.transfer, (to, amount))
+        );
+        require(ok && (data.length == 0 || abi.decode(data, (bool))), "transfer failed");
+    }
+
+    function _safeTransferFrom(IERC20 token, address from, address to, uint256 amount) internal {
+        (bool ok, bytes memory data) = address(token).call(
+            abi.encodeCall(IERC20.transferFrom, (from, to, amount))
+        );
+        require(ok && (data.length == 0 || abi.decode(data, (bool))), "transferFrom failed");
     }
 }
