@@ -61,6 +61,10 @@ contract LendingMarket {
 
     bool private _initialized;
 
+    // --- protocol reserves ---
+    uint256 public reserveFactor;
+    uint256 public reserves;
+
     // -------------------------------------------------------------------------------------------
     // Events
     // -------------------------------------------------------------------------------------------
@@ -75,6 +79,8 @@ contract LendingMarket {
     event OracleUpdated(address indexed newOracle);
     event ParametersUpdated(uint256 collateralFactor, uint256 liquidationIncentive, uint256 borrowRate);
     event PausedSet(bool paused);
+    event ReserveFactorUpdated(uint256 reserveFactor);
+    event ReservesWithdrawn(address indexed to, uint256 amount);
 
     // -------------------------------------------------------------------------------------------
     // Modifiers
@@ -154,8 +160,13 @@ contract LendingMarket {
 
         baseBorrowIndex += (baseBorrowIndex * interest) / FACTOR;
 
+        uint256 accruedInterest = (borrowsBefore * interest) / FACTOR;
+        uint256 accruedToReserves = (accruedInterest * reserveFactor) / FACTOR;
+        uint256 accruedToSuppliers = accruedInterest - accruedToReserves;
+
+        reserves += accruedToReserves;
+
         if (suppliesBefore > 0) {
-            uint256 accruedToSuppliers = (borrowsBefore * interest) / FACTOR;
             baseSupplyIndex += (baseSupplyIndex * accruedToSuppliers) / suppliesBefore;
         }
 
@@ -188,6 +199,7 @@ contract LendingMarket {
 
         uint256 principal = _principalForSupply(amount);
         require(supplyPrincipal[msg.sender] >= principal, "insufficient balance");
+        require(_availableBaseLiquidity() >= amount, "insufficient liquidity");
 
         supplyPrincipal[msg.sender] -= principal;
         totalSupplyPrincipal -= principal;
@@ -232,6 +244,7 @@ contract LendingMarket {
     function borrow(uint256 amount) external whenNotPaused {
         require(amount > 0, "zero amount");
         accrueInterest();
+        require(_availableBaseLiquidity() >= amount, "insufficient liquidity");
 
         uint256 principal = _principalForBorrow(amount);
         borrowPrincipal[msg.sender] += principal;
@@ -406,6 +419,34 @@ contract LendingMarket {
     function setAdmin(address newAdmin) external onlyAdmin {
         require(newAdmin != address(0), "zero admin");
         admin = newAdmin;
+    }
+
+    function setReserveFactor(uint256 reserveFactor_) external onlyAdmin {
+        require(reserveFactor_ <= FACTOR, "reserve factor too high");
+
+        accrueInterest();
+
+        reserveFactor = reserveFactor_;
+
+        emit ReserveFactorUpdated(reserveFactor_);
+    }
+
+    function withdrawReserves(address to, uint256 amount) external onlyAdmin {
+        require(to != address(0), "zero recipient");
+        require(amount > 0, "zero amount");
+        require(amount <= reserves, "insufficient reserves");
+
+        reserves -= amount;
+
+        _safeTransfer(baseToken, to, amount);
+
+        emit ReservesWithdrawn(to, amount);
+    }
+
+    function _availableBaseLiquidity() internal view returns (uint256) {
+        uint256 cash = baseToken.balanceOf(address(this));
+        if (cash <= reserves) return 0;
+        return cash - reserves;
     }
 
     // -------------------------------------------------------------------------------------------
