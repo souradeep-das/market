@@ -36,8 +36,8 @@ contract Deploy {
         weth = new MockERC20("Wrapped Ether", "WETH", 18);
         strm = new FeeOnTransferERC20("Stream Reward", "STRM", 200);
 
-        wethOracle = new MockOracle(2_000e18);
-        strmOracle = new MockOracle(5e18);
+        wethOracle = new MockOracle(2_000e18, 18);
+        strmOracle = new MockOracle(5e18, 18);
 
         wethMarket = _deployMarket(address(weth), address(wethOracle), 0.80e18, 1.10e18);
         strmMarket = _deployMarket(address(strm), address(strmOracle), 0.50e18, 1.15e18);

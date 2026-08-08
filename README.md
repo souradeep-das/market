@@ -17,6 +17,11 @@ forge test
 forge test -vvv --match-test <name>     # a single test, with traces
 ```
 
+To run upgrade test, run
+```bash
+forge test --match-test test_upgradeFromOldImplementationPreservesExistingState
+```
+
 Requires Foundry. If you do not have it: `curl -L https://foundry.paradigm.xyz | bash && foundryup`
 
 ## Layout
@@ -179,6 +184,7 @@ If incosistent liquidation occurs, pause contracts, find out affected addresses,
 
 If things break after a proxy upgrade, pause the contract, detect issues, avoid upgrading the contract again at that point without complete analysis of the situation
 
+An Update script was added under `test/UpgradeLendingMarket.t.sol`
 
 ### Things to insist before Audit
 

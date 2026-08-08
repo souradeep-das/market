@@ -110,6 +110,7 @@ If incosistent liquidation occurs, pause contracts, find out affected addresses,
 
 If things break after a proxy upgrade, pause the contract, detect issues, avoid upgrading the contract again at that point without complete analysis of the situation
 
+An Update script was added under `test/UpgradeLendingMarket.t.sol`
 
 ## Things to insist before Audit
 
