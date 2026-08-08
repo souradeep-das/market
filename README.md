@@ -4,7 +4,7 @@ Single-collateral money market. Suppliers deposit the base asset and earn intere
 collateral and draw the base asset against it, and positions that fall below their borrowing power
 can be liquidated.
 
-Find Submission Findings and Notes here: [Findings and Submission](#findings-and-submission)
+**Find Submission Findings and Notes here: [Findings and Submission](#findings-and-submission)**
 
 ## Running it
 
