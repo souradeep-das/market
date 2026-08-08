@@ -188,8 +188,9 @@ An Update script was added under `test/UpgradeLendingMarket.t.sol`
 
 ### Things to insist before Audit
 
+- Given the first version of contracts are live, as per the assumption - I think the first step would also be to check if totalCollateral > actual balance, because otherwise it would mean the 'ERC20 with fee on transfer' has some led to bad accoutning of the contract, and then some other remediation needs to be taken in addition to a proxy update. Becuase it would essentially mean fixing some of the past sorage 
 - Use OpenZeppelin or other known libraries instead of implementing things like Pausable, Inititalizable, and even SafeERC20 because doing that makes it more maintainable and avoids errors
-- I would fetch more details about the oracle and potentially add more fail-safes for the oracle, both of which will be useful information for the audit team. 
+- I would fetch more details about the oracle and potentially add more fail-safes for the oracle, both of which will be useful information for the audit team.
 - I would also add a note to the audit team about the update needing to be proxy compliant and to getting it double reviewed that the storage layout is still intact (after audit fixes too)
 - Add more natspec doc that would be useful for both maintenance and the audit team
 
@@ -202,6 +203,7 @@ There are also some informational things (or things nice to have, double check) 
 
 
 Among things that were deliberately left out-
+
 a) Further validations of the oracle data - Since the contracts utilize a general purpose Chainlink style price feed, I added minimal validations around the oracle data used by the contract, but more checks, validations and rules can be added to the contract to make sure the risks of the oracle are first understood and also protected from
 
 b) The contract almost always scales everything by a factor of 1e18, however the tokens (base token and collateral token) are also assumed to have a decimal of 18 places as per the calculations used in the contract. I made sure this was strengthened and tightened by only allowing erc20’s of 18 decimals to be usable, but the calculations across the contract can also be updated to make the contract support tokens of arbitrary decimal
@@ -211,6 +213,7 @@ c) I also avoided adding the open zeppelin library and utilizing the SafeERC20 l
 
 
 Talking about things that I was unsure of -
+
 i) I was unsure of the intended token decimal support model. The brief says all values are scaled to 1e18, but it does not explicitly talk about the token decimals. So I enforced a strict check on having 18 decimal places token. With more time, I would confirm what the intended system is and account for arbitrary token decimals if that was needed.
 
 ii) I was also uncertain wether fee on transferring token should be supported for the base token. I ended up implementing this for the baseToken too since it’s more safe, but I would confirm and if it’s not necessary potentially remove this support to save gas.
