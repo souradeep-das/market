@@ -128,7 +128,9 @@ There are also some informational things (or things nice to have, double check) 
 
 Among things that were deliberately left out-
 a) Further validations of the oracle data - Since the contracts utilize a general purpose Chainlink style price feed, I added minimal validations around the oracle data used by the contract, but more checks, validations and rules can be added to the contract to make sure the risks of the oracle are first understood and also protected from
+
 b) The contract almost always scales everything by a factor of 1e18, however the tokens (base token and collateral token) are also assumed to have a decimal of 18 places as per the calculations used in the contract. I made sure this was strengthened and tightened by only allowing erc20’s of 18 decimals to be usable, but the calculations across the contract can also be updated to make the contract support tokens of arbitrary decimal
+
 c) I also avoided adding the open zeppelin library and utilizing the SafeERC20 library for example, thinking to avoid dependencies since there weren’t any and also keeping the contract self sufficient, but features like Pausable, Initializable, and SafeERC20 transfers can be utilized from OpenZeppelin libraries instead making maintenance easier and safer.
 
 
